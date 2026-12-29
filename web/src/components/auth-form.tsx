@@ -15,12 +15,13 @@ const ERRORES: Record<string, string> = {
   TOO_MANY_REQUESTS: "Demasiados intentos. Espera un minuto y vuelve a probar.",
 };
 
-export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; registroAbierto: boolean }) {
+export function AuthForm({ modo, registroAbierto, consulta = "", aviso }: { modo: "login" | "signup"; registroAbierto: boolean; consulta?: string; aviso?: string }) {
   const router = useRouter();
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [ver, setVer] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const alta = modo === "signup";
 
@@ -35,6 +36,8 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
       setEnviando(false);
       return;
     }
+    // Si se entra para conectar un asistente de IA, Better Auth lleva solo a la pantalla de permisos.
+    if (res.data && "redirect" in res.data && res.data.redirect && "url" in res.data && res.data.url) return;
     router.replace("/");
     router.refresh();
   }
@@ -44,12 +47,10 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
       <form className="card auth-card" onSubmit={enviar}>
         <div className="brand">
           <div className="brand-mark"><Ic n="dumbbell" /></div>
-          <div>
-            <div className="logo">GYM TRACKER <span>PRO</span></div>
-            <div className="subtitle">Tu evolución. Tu fuerza. Tu progreso.</div>
-          </div>
+          <div className="logo">Gym Tracker Pro</div>
         </div>
-        <h2 className="section-title">{alta ? "Crear cuenta" : "Iniciar sesión"}</h2>
+        <h1 className="section-title">{alta ? "Crear cuenta" : "Iniciar sesión"}</h1>
+        {aviso && <p className="ayuda">{aviso}</p>}
         {error && <div className="auth-error" role="alert">{error}</div>}
         {alta && (
           <div className="field">
@@ -63,13 +64,15 @@ export function AuthForm({ modo, registroAbierto }: { modo: "login" | "signup"; 
         </div>
         <div className="field">
           <label htmlFor="password">Contraseña{alta ? " (mínimo 10 caracteres)" : ""}</label>
-          <input id="password" type="password" required minLength={alta ? 10 : 1} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={alta ? "new-password" : "current-password"} />
+          <div className="con-boton"><input id="password" type={ver ? "text" : "password"} required minLength={alta ? 10 : 1} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={alta ? "new-password" : "current-password"} />
+          <button type="button" className="btn secondary" aria-pressed={ver} onClick={() => setVer(!ver)}>{ver ? "Ocultar" : "Mostrar"}</button></div>
+          {!alta && <p className="ayuda">¿La has olvidado? Todavía no se puede recuperar por correo: pide a quien administra la app que te la restablezca.</p>}
         </div>
-        <button className="btn green block" type="submit" disabled={enviando}>{enviando ? "Un momento…" : alta ? "Crear cuenta" : "Entrar"}</button>
+        <button className="btn block" type="submit" disabled={enviando}>{enviando ? "Un momento…" : alta ? "Crear cuenta" : "Entrar"}</button>
         {alta ? (
-          <p className="auth-alt">¿Ya tienes cuenta? <Link href="/login">Inicia sesión</Link></p>
+          <p className="auth-alt">¿Ya tienes cuenta? <Link href={"/login" + consulta}>Inicia sesión</Link></p>
         ) : (
-          registroAbierto && <p className="auth-alt">¿No tienes cuenta? <Link href="/signup">Créala</Link></p>
+          registroAbierto && <p className="auth-alt">¿No tienes cuenta? <Link href={"/signup" + consulta}>Créala</Link></p>
         )}
       </form>
     </div>

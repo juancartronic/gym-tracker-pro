@@ -18,11 +18,19 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  sessions Session[]
-  accounts Account[]
-  workouts Workout[]
-  routines Routine[]
-  state    UserState?
+  sessions     Session[]
+  accounts     Account[]
+  workouts     Workout[]
+  routines     Routine[]
+  state        UserState?
+  measurements BodyMeasurement[]
+  exercises    Exercise[]
+  plans        Plan[]
+
+  oauthClients       OauthClient[]
+  oauthConsents      OauthConsent[]
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens  OauthAccessToken[]
 
   @@map("user")
 }
@@ -37,6 +45,9 @@ model Session {
   userAgent String?
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  oauthRefreshTokens OauthRefreshToken[]
+  oauthAccessTokens  OauthAccessToken[]
 
   @@index([userId])
   @@map("session")
@@ -84,6 +95,194 @@ model RateLimit {
   @@map("rate_limit")
 }
 
+// ---------- Conexión con asistentes de IA (OAuth para el MCP) ----------
+// Tablas de los plugins jwt() y mcp() de Better Auth 1.7. Los nombres y campos los fija la librería.
+
+/// Claves con las que se firman los accesos. La privada se guarda cifrada con BETTER_AUTH_SECRET.
+model Jwks {
+  id         String    @id
+  publicKey  String
+  privateKey String
+  createdAt  DateTime
+  expiresAt  DateTime?
+  alg        String?
+  crv        String?
+
+  @@map("jwks")
+}
+
+/// Una aplicación que pide acceso (por ejemplo, Claude)
+model OauthClient {
+  id                               String    @id
+  clientId                         String    @unique
+  clientSecret                     String?
+  clientDiscoveryId                String?
+  disabled                         Boolean?  @default(false)
+  skipConsent                      Boolean?
+  enableEndSession                 Boolean?
+  subjectType                      String?
+  scopes                           String[]
+  clientCredentialsScopes          String[]
+  userId                           String?
+  user                             User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt                        DateTime?
+  updatedAt                        DateTime?
+  name                             String?
+  uri                              String?
+  icon                             String?
+  contacts                         String[]
+  tos                              String?
+  policy                           String?
+  softwareId                       String?
+  softwareVersion                  String?
+  softwareStatement                String?
+  redirectUris                     String[]
+  postLogoutRedirectUris           String[]
+  backchannelLogoutUri             String?
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod          String?
+  applicationType                  String?
+  jwks                             String?
+  jwksUri                          String?
+  grantTypes                       String[]
+  responseTypes                    String[]
+  requirePKCE                      Boolean?
+  dpopBoundAccessTokens            Boolean?  @default(false)
+  referenceId                      String?
+  metadata                         Json?
+
+  resources     OauthClientResource[]
+  consents      OauthConsent[]
+  refreshTokens OauthRefreshToken[]
+  accessTokens  OauthAccessToken[]
+
+  @@index([userId])
+  @@map("oauth_client")
+}
+
+model OauthResource {
+  id                            String    @id
+  identifier                    String    @unique
+  name                          String
+  accessTokenTtl                Int?
+  refreshTokenTtl               Int?
+  signingAlgorithm              String?
+  signingKeyId                  String?
+  allowedScopes                 String[]
+  customClaims                  Json?
+  dpopBoundAccessTokensRequired Boolean?  @default(false)
+  disabled                      Boolean?  @default(false)
+  createdAt                     DateTime?
+  updatedAt                     DateTime?
+  policyVersion                 Int?      @default(1)
+  metadata                      Json?
+
+  clients OauthClientResource[]
+
+  @@map("oauth_resource")
+}
+
+model OauthClientResource {
+  id         String        @id
+  clientId   String
+  client     OauthClient   @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceId String
+  resource   OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+  metadata   Json?
+  createdAt  DateTime?
+
+  @@index([clientId])
+  @@index([resourceId])
+  @@map("oauth_client_resource")
+}
+
+/// El permiso que da cada persona a cada aplicación. Si se borra, el MCP deja de responderle al momento.
+model OauthConsent {
+  id                      String      @id
+  clientId                String
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId                  String?
+  user                    User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?
+  resources               String[]
+  requestedUserInfoClaims String[]
+  scopes                  String[]
+  createdAt               DateTime?
+  updatedAt               DateTime?
+
+  @@index([clientId])
+  @@index([userId])
+  @@map("oauth_consent")
+}
+
+model OauthRefreshToken {
+  id                      String      @id
+  token                   String      @unique
+  clientId                String
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  session                 Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId                  String
+  user                    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               String[]
+  requestedUserInfoClaims String[]
+  expiresAt               DateTime?
+  createdAt               DateTime?
+  revoked                 DateTime?
+  rotatedAt               DateTime?
+  rotationReplayResponse  String?
+  rotationReplayExpiresAt DateTime?
+  authTime                DateTime?
+  confirmation            Json?
+  scopes                  String[]
+
+  accessTokens OauthAccessToken[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@map("oauth_refresh_token")
+}
+
+model OauthAccessToken {
+  id                      String             @id
+  token                   String?            @unique
+  clientId                String
+  client                  OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  session                 Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId                  String?
+  user                    User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?
+  authorizationCodeId     String?
+  resources               String[]
+  requestedUserInfoClaims String[]
+  refreshId               String?
+  refresh                 OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: Cascade)
+  expiresAt               DateTime?
+  createdAt               DateTime?
+  revoked                 DateTime?
+  confirmation            Json?
+  scopes                  String[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@map("oauth_access_token")
+}
+
+model OauthClientAssertion {
+  id        String   @id
+  expiresAt DateTime
+
+  @@map("oauth_client_assertion")
+}
+
 // ---------- Dominio ----------
 
 /// Un ejercicio hecho en una fecha (el «registro» de la app original).
@@ -92,7 +291,7 @@ model RateLimit {
 model Workout {
   userId    String
   id        String
-  fecha     String   // AAAA-MM-DD en hora local del usuario
+  fecha     String // AAAA-MM-DD en hora local del usuario
   maquina   String
   muscle    String
   repMin    Int
@@ -140,9 +339,73 @@ model UserState {
   fusionIgnoradas   Json     @default("[]")
   aiLevel           String   @default("avanzado")
   trainingIntensity String   @default("moderada")
+  /// Ciclos de 3 semanas de carga y 1 de descarga
+  periodizar        Boolean  @default(true)
   updatedAt         DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_state")
+}
+
+/// Ejercicio propio del usuario, o su corrección de uno del catálogo base (src/lib/gym/catalogo.ts).
+/// El id es la clave del nombre normalizado: no puede haber dos fichas del mismo ejercicio.
+model Exercise {
+  userId      String
+  id          String
+  nombre      String
+  principal   String
+  secundarios String[]
+  /// Salto de los botones − / + en kilos
+  paso        Float    @default(2.5)
+  /// El propio cuerpo es parte de la carga
+  corporal    Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@map("exercise")
+}
+
+/// Peso corporal y medidas. Una entrada por usuario y día.
+model BodyMeasurement {
+  userId    String
+  fecha     String // AAAA-MM-DD en hora local del usuario
+  peso      Float?
+  grasa     Float?
+  cintura   Float?
+  cadera    Float?
+  pecho     Float?
+  brazo     Float?
+  muslo     Float?
+  gemelo    Float?
+  updatedAt String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, fecha])
+  @@map("body_measurement")
+}
+
+/// Calendario de entrenos. Cada usuario tiene como mucho uno activo; las propuestas de la IA entran como
+/// borrador y solo pasan al calendario cuando la persona las activa.
+model Plan {
+  userId    String
+  id        String
+  /// "activo" | "borrador"
+  estado    String
+  /// "mes": días con fecha · "rutina": un solo día sin fecha, para añadirlo a las rutinas
+  tipo      String   @default("mes")
+  nombre    String
+  nota      String   @default("")
+  desde     String // AAAA-MM-DD
+  hasta     String
+  /// [{ fecha, nombre, nota, descarga, ejercicios: [{ maquina, musculo, series, repMin, repMax, rir }] }]
+  dias      Json
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, id])
+  @@map("plan")
 }
